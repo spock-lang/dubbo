@@ -17,6 +17,8 @@
 package org.apache.dubbo.common.threadpool;
 
 import java.lang.instrument.Instrumentation;
+import java.util.ArrayList;
+import java.util.List;
 
 import net.bytebuddy.agent.ByteBuddyAgent;
 import org.junit.jupiter.api.Test;
@@ -40,5 +42,32 @@ class MemoryLimitedLinkedBlockingQueueTest {
         // will success
         queue.setMemoryLimit(Integer.MAX_VALUE);
         assertThat(queue.offer(() -> logger.info("add success")), is(true));
+    }
+
+    @Test
+    void drainToReleasesMemoryAndAllowsSubsequentOffers() {
+        ByteBuddyAgent.install();
+        final Instrumentation instrumentation = ByteBuddyAgent.getInstrumentation();
+        Object item1 = new Object();
+        Object item2 = new Object();
+        long itemSize = instrumentation.getObjectSize(item1);
+        // Allow exactly 2 items (acquire checks sum + objectSize < memoryLimit)
+        MemoryLimitedLinkedBlockingQueue<Object> queue =
+                new MemoryLimitedLinkedBlockingQueue<>(itemSize * 2 + 1, instrumentation);
+
+        assertThat(queue.offer(item1), is(true));
+        assertThat(queue.offer(item2), is(true));
+        assertThat(queue.offer(new Object()), is(false));
+
+        List<Object> drained = new ArrayList<>();
+        assertThat(queue.drainTo(drained), is(2));
+        assertThat(queue.size(), is(0));
+        assertThat(queue.getCurrentMemory(), is(0L));
+        // Must not stay permanently wedged after draining
+        assertThat(queue.offer(new Object()), is(true));
+
+        drained.clear();
+        assertThat(queue.drainTo(drained, 1), is(1));
+        assertThat(queue.getCurrentMemory(), is(0L));
     }
 }
