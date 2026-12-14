@@ -17,7 +17,9 @@
 package org.apache.dubbo.common.threadpool;
 
 import java.lang.instrument.Instrumentation;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -104,6 +106,34 @@ public class MemoryLimitedLinkedBlockingQueue<E> extends LinkedBlockingQueue<E> 
             memoryLimiter.release(o);
         }
         return success;
+    }
+
+    @Override
+    public int drainTo(Collection<? super E> c) {
+        return drainTo(c, Integer.MAX_VALUE);
+    }
+
+    @Override
+    public int drainTo(Collection<? super E> c, int maxElements) {
+        if (c == null) {
+            throw new NullPointerException();
+        }
+        if (c == this) {
+            throw new IllegalArgumentException();
+        }
+        if (maxElements <= 0) {
+            return 0;
+        }
+        List<E> drained = new ArrayList<>();
+        int count = super.drainTo(drained, maxElements);
+        try {
+            c.addAll(drained);
+        } finally {
+            for (E e : drained) {
+                memoryLimiter.release(e);
+            }
+        }
+        return count;
     }
 
     @Override
