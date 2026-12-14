@@ -40,8 +40,16 @@ public class MemoryLimitedLinkedBlockingQueue<E> extends LinkedBlockingQueue<E> 
     }
 
     public MemoryLimitedLinkedBlockingQueue(Collection<? extends E> c, long memoryLimit, Instrumentation inst) {
-        super(c);
+        super(Integer.MAX_VALUE);
+        if (c == null) {
+            throw new NullPointerException();
+        }
         this.memoryLimiter = new MemoryLimiter(memoryLimit, inst);
+        for (E e : c) {
+            if (!offer(e)) {
+                throw new IllegalStateException("Queue full");
+            }
+        }
     }
 
     public void setMemoryLimit(long memoryLimit) {
