@@ -17,6 +17,11 @@
 package org.apache.dubbo.common.threadpool;
 
 import java.lang.instrument.Instrumentation;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import net.bytebuddy.agent.ByteBuddyAgent;
 import org.junit.jupiter.api.Test;
@@ -40,5 +45,28 @@ class MemoryLimitedLinkedBlockingQueueTest {
         // will success
         queue.setMemoryLimit(Integer.MAX_VALUE);
         assertThat(queue.offer(() -> logger.info("add success")), is(true));
+    }
+
+    @Test
+    void collectionConstructorAccountsMemoryAndDoesNotDeadlockTake() throws Exception {
+        ByteBuddyAgent.install();
+        final Instrumentation instrumentation = ByteBuddyAgent.getInstrumentation();
+        Object item1 = new Object();
+        Object item2 = new Object();
+        long expectedMem = instrumentation.getObjectSize(item1) + instrumentation.getObjectSize(item2);
+
+        MemoryLimitedLinkedBlockingQueue<Object> queue =
+                new MemoryLimitedLinkedBlockingQueue<>(Arrays.asList(item1, item2), expectedMem + 1, instrumentation);
+
+        assertThat(queue.getCurrentMemory(), is(expectedMem));
+
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        try {
+            Future<Object> f = exec.submit(queue::take);
+            assertThat(f.get(2, TimeUnit.SECONDS), is(item1));
+            assertThat(queue.getCurrentMemory(), is(instrumentation.getObjectSize(item2)));
+        } finally {
+            exec.shutdownNow();
+        }
     }
 }
